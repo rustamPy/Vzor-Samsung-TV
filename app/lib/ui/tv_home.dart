@@ -302,7 +302,7 @@ class _TvHomeState extends State<TvHome> {
       if (_top) ...[Text('Главное сегодня', style: K.label.copyWith(color: K.amber)), const SizedBox(height: 10)],
       Text(x.title, maxLines: 2, overflow: TextOverflow.ellipsis, style: K.heroFor(x.title, most: _top ? 74 : 46)),
       SizedBox(height: _top ? 14 : 10),
-      MetaLine(kp: x.kp, words: [x.year, x.info, x.genre]),
+      WithImdb(x, (r) => MetaLine(imdb: r, words: [x.year, x.info, x.genre])),
       if (x.summary.isNotEmpty) ...[
         SizedBox(height: _top ? 12 : 8),
         Text(x.summary, maxLines: _top ? 3 : 2, overflow: TextOverflow.ellipsis, style: K.body.copyWith(color: const Color(0xFFE2DED7))),

@@ -163,7 +163,7 @@ class AiSearch {
       }
       final batch = _queue.take(4).toList();
       _queue.removeRange(0, batch.length);
-      await Future.wait([for (final f in batch) if (f.item == null) _find(f)]);
+      await Future.wait([for (final f in batch) if (f.item == null) find(f)]);
       for (final f in batch) {
         final m = f.item;
         if (m == null) {
@@ -184,8 +184,8 @@ class AiSearch {
   bool _otherKind(MediaItem m) =>
       m.genre.isNotEmpty && _anime.hasMatch(_said) && !SearchKind.anime.matches(m);
 
-  Future<List<AiFilm>> _ask() async {
-    final liked = this.liked;
+  /// One question to the network chosen in the settings; its answer as it came.
+  static Future<String> send(String system, String question) async {
     final prov = Settings.shared.aiProvider;
     final (url, defaultModel) = _providers[prov] ?? _providers['pollinations']!;
     final model = Settings.shared.aiModel.isNotEmpty ? Settings.shared.aiModel : defaultModel;
@@ -198,20 +198,20 @@ class AiSearch {
     final body = <String, Object?>{
       'model': model,
       'messages': [
-        {'role': 'system', 'content': _system},
-        {'role': 'user', 'content': question()},
+        {'role': 'system', 'content': system},
+        {'role': 'user', 'content': question},
       ],
       'response_format': {'type': 'json_object'},
     };
     if (isPollinations) body['reasoning'] = true;
     Settings.shared.countAiCall();
-    Future<({int status, String body})> send() =>
+    Future<({int status, String body})> post() =>
         Net.post(url, headers: headers, body: jsonEncode(body), timeout: const Duration(seconds: 40));
     // A VPN switching over breaks the connection for a moment: asked once more.
-    final r = await send().catchError((Object e) async {
+    final r = await post().catchError((Object e) async {
       Diag.log('ai', 'net-failed', {'error': '$e'});
       await Future<void>.delayed(const Duration(seconds: 3));
-      return send();
+      return post();
     }, test: (e) => e is IOException);
     if (r.status == 402 || r.status == 429 || r.status == 503) {
       final s = int.tryParse(RegExp(r'Retry after (\d+)').firstMatch(r.body)?.group(1) ?? '');
@@ -227,16 +227,22 @@ class AiSearch {
       Diag.log('ai', 'failed', {'status': r.status, 'body': r.body.length > 200 ? r.body.substring(0, 200) : r.body});
       throw Exception('HTTP ${r.status}');
     }
+    return r.body;
+  }
+
+  Future<List<AiFilm>> _ask() async {
+    final liked = this.liked;
+    final body = await send(_system, question());
     final known = _named.toSet();
     final films = [
-      for (final f in parse(r.body))
+      for (final f in parse(body))
         if (known.add('${f.orig.isEmpty ? f.ru : f.orig} (${f.year ?? '?'})')) f
     ];
     _named
       ..clear()
       ..addAll(known);
-    final (en, words) = brief(r.body);
-    final (taste, numbers) = basis(r.body);
+    final (en, words) = brief(body);
+    final (taste, numbers) = basis(body);
     similar = liked.isNotEmpty && (taste || _byTaste && _notes.length < 2);
     final from = [for (final n in numbers) if (n >= 1 && n <= liked.length) liked[n - 1]];
     if (similar) onTaste?.call(from.isEmpty ? liked.take(8).toList() : from);
@@ -349,7 +355,8 @@ class AiSearch {
     ]);
   }
 
-  static String _content(String body) {
+  /// The words of the network in its answer.
+  static String content(String body) {
     try {
       return '${(((jsonDecode(body) as Map)['choices'] as List).first as Map)['message']['content']}';
     } catch (_) {
@@ -360,7 +367,7 @@ class AiSearch {
   /// Whether the answer goes by the viewer's taste, and the numbers of the liked titles it went by.
   @visibleForTesting
   static (bool, List<int>) basis(String body) {
-    final text = _content(body);
+    final text = content(body);
     final list = RegExp(r'"from"\s*:\s*\[([^\]]*)\]').firstMatch(text)?.group(1) ?? '';
     return (
       RegExp(r'"mode"\s*:\s*"taste"').hasMatch(text),
@@ -371,7 +378,7 @@ class AiSearch {
   /// The request in English and the words to look for in the catalogue.
   @visibleForTesting
   static (String, List<String>) brief(String body) {
-    final text = _content(body);
+    final text = content(body);
     Object? part(String name, String value) {
       try {
         return jsonDecode(RegExp('"$name"\\s*:\\s*($value)').firstMatch(text)!.group(1)!);
@@ -389,9 +396,8 @@ class AiSearch {
   }
 
   /// The titles in the network's answer; an answer cut short gives those that came whole.
-  @visibleForTesting
   static List<AiFilm> parse(String body) {
-    final text = _content(body);
+    final text = content(body);
     final out = <AiFilm>[];
     for (final m in RegExp(r'\{[^{}]*\}').allMatches(text)) {
       try {
@@ -406,7 +412,7 @@ class AiSearch {
 
   /// The title's card on the site. The network is good at original names and invents Russian ones
   /// ("Трюмен: Пока до ума"): the Russian name is taken from Wikidata first.
-  static Future<void> _find(AiFilm f) async {
+  static Future<void> find(AiFilm f) async {
     final real = await _russian(f);
     final names = {?real, if (f.ru.isNotEmpty) f.ru, if (f.orig.isNotEmpty) f.orig};
     if (real != null) {

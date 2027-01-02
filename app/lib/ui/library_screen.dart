@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../core/account.dart';
+import '../core/imdb.dart';
 import '../core/library.dart';
 import 'diagnostics.dart';
 import 'aninet_screen.dart';
@@ -66,6 +67,8 @@ class _LibraryScreenState extends State<LibraryScreen> {
     return query.isEmpty || e.media.title.toLowerCase().contains(query.toLowerCase());
   }
 
+  /// As on the cards; KinoPoisk's for those without IMDb's yet.
+  double _rating(LibraryEntry e) => double.tryParse(Imdb.shared.of(e.media.url)) ?? double.tryParse(e.media.kp) ?? 0;
   int _year(LibraryEntry e) => int.tryParse(e.media.year.length >= 4 ? e.media.year.substring(0, 4) : '') ?? 0;
 
   @override
@@ -81,7 +84,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
                 LibrarySort.alpha => a.media.title.toLowerCase().compareTo(b.media.title.toLowerCase()),
                 LibrarySort.year => _year(b).compareTo(_year(a)),
                 LibrarySort.mine => (b.stars ?? 0) != (a.stars ?? 0) ? (b.stars ?? 0).compareTo(a.stars ?? 0) : b.updated.compareTo(a.updated),
-                LibrarySort.rating => (double.tryParse(b.media.kp) ?? 0).compareTo(double.tryParse(a.media.kp) ?? 0),
+                LibrarySort.rating => _rating(b).compareTo(_rating(a)),
               });
         return Scaffold(
           appBar: AppBar(

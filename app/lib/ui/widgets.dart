@@ -8,6 +8,7 @@ import 'package:flutter/rendering.dart' show RenderAbstractViewport;
 import 'package:flutter/services.dart';
 
 import '../core/diag.dart';
+import '../core/imdb.dart';
 import '../core/models.dart';
 import '../core/posters.dart';
 import '../core/premium.dart';
@@ -160,12 +161,14 @@ void openMedia(BuildContext context, MediaItem m) {
 }
 
 class RatingBadge extends StatelessWidget {
-  const RatingBadge(this.kp, {super.key});
-  final String kp;
+  const RatingBadge(this.item, {super.key});
+  final MediaItem item;
 
   @override
-  Widget build(BuildContext context) {
-    final r = double.tryParse(kp) ?? 0;
+  Widget build(BuildContext context) => WithImdb(item, _box);
+
+  Widget _box(String rating) {
+    final r = double.tryParse(rating) ?? 0;
     if (r <= 0) return const SizedBox.shrink();
     return Container(
       padding: const EdgeInsets.fromLTRB(5, 2, 6, 2),
@@ -177,6 +180,43 @@ class RatingBadge extends StatelessWidget {
       ]),
     );
   }
+}
+
+/// Draws with the IMDb rating of [item], empty until it is known, and has it looked up
+/// while on screen.
+class WithImdb extends StatefulWidget {
+  const WithImdb(this.item, this.builder, {super.key});
+  final MediaItem item;
+  final Widget Function(String rating) builder;
+
+  @override
+  State<WithImdb> createState() => _WithImdbState();
+}
+
+class _WithImdbState extends State<WithImdb> {
+  @override
+  void initState() {
+    super.initState();
+    Imdb.shared.want(widget.item);
+  }
+
+  @override
+  void didUpdateWidget(WithImdb old) {
+    super.didUpdateWidget(old);
+    if (old.item.url == widget.item.url) return;
+    Imdb.shared.leave(old.item);
+    Imdb.shared.want(widget.item);
+  }
+
+  @override
+  void dispose() {
+    Imdb.shared.leave(widget.item);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) =>
+      ListenableBuilder(listenable: Imdb.shared, builder: (_, _) => widget.builder(Imdb.shared.of(widget.item.url)));
 }
 
 /// Focus frames only after the arrows or Tab were pressed, gone at the next tap or click. Flutter
@@ -359,7 +399,7 @@ class PosterFace extends StatelessWidget {
             top: 7,
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: 6, children: [
               if (Premium.isRezka(item.url)) PremiumStar(item.url),
-              RatingBadge(item.kp),
+              RatingBadge(item),
             ]),
           ),
           Positioned(
@@ -936,7 +976,8 @@ class _FocusRingState extends State<FocusRing> {
       // page) kept the focus and its frame hung over the new page (20.12).
       final behind = ModalRoute.of(c)?.isCurrent == false;
       if (!framedItself && !behind && box is RenderBox && box.attached && box.hasSize) {
-        final rect = box.localToGlobal(Offset.zero) & box.size;
+        // As it is seen: a page laid out on a stage is drawn smaller or larger than it measures.
+        final rect = MatrixUtils.transformRect(box.getTransformTo(null), Offset.zero & box.size);
         // Something the size of the screen (the player, a page): no frame.
         if (rect.width * rect.height < screen.width * screen.height * .6 && rect.width > 4 && rect.height > 4) r = rect;
       }

@@ -12,7 +12,9 @@ import 'package:path_provider_platform_interface/path_provider_platform_interfac
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:kinolet/core/tizen.dart';
 import 'package:kinolet/core/detail_cache.dart';
+import 'package:kinolet/core/ai_search.dart';
 import 'package:kinolet/core/evening.dart';
+import 'package:kinolet/core/imdb.dart';
 import 'package:kinolet/core/models.dart';
 import 'package:kinolet/core/library.dart';
 import 'package:kinolet/core/people.dart';
@@ -33,6 +35,7 @@ import 'package:kinolet/ui/player_host.dart';
 import 'package:kinolet/ui/player_look.dart' show PlayerLook;
 import 'package:kinolet/ui/rail.dart';
 import 'package:kinolet/ui/settings_screen.dart';
+import 'package:kinolet/ui/shuffle.dart';
 import 'package:kinolet/ui/theme.dart';
 import 'package:kinolet/ui/tv_home.dart';
 import 'package:kinolet/ui/tv_keys.dart';
@@ -68,6 +71,29 @@ class _Offline extends HttpOverrides {
   HttpClient createHttpClient(SecurityContext? context) => super.createHttpClient(context)
     ..connectionFactory = (uri, _, _) =>
         uri.host == '127.0.0.1' ? Socket.startConnect(uri.host, uri.port) : throw const SocketException('offline');
+}
+
+/// What "Что посмотреть" chooses among, with no network to ask.
+class _Films extends EveningSource {
+  /// The neural network thinks until then.
+  Completer<void>? ready;
+
+  @override
+  Future<PageData> section(String path, int n, SiteSort sort) async => PageData(
+      cards: [for (var i = 0; i < 24; i++) MediaItem.fromJson({..._item(200 + i), 'year': '2015', 'kp': '8.${i % 10}'})], carousel: const [], next: false);
+  @override
+  Future<String> ask(String system, String question) async {
+    await ready?.future;
+    return jsonEncode({'choices': [{'message': {'content': jsonEncode({'films': [
+      for (var i = 0; i < 12; i++) {'ru': '$i', 'why': const ['Лингвист учится говорить с пришельцами, пока мир готовится к войне.', 'Старый проводник ведёт группу через перевал и находит чужой лагерь.', 'Следователь ищет убийцу, которого никто в городе не видел.', 'Космонавт остаётся один на станции и слышит чужой голос.'][i % 4]}]})}}]});
+  }
+
+  @override
+  Future<MediaItem?> find(AiFilm f) async {
+    final m = MediaItem.fromJson({..._item(200 + int.parse(f.ru)), 'year': '2015'});
+    Imdb.shared.note(m.url, '7.${int.parse(f.ru) % 10}');
+    return m;
+  }
 }
 
 String _art(int i) => _pictures == null ? '' : 'http://127.0.0.1:${_pictures!.port}/${'${i % 72}'.padLeft(2, '0')}.webp';
@@ -310,38 +336,107 @@ void main() {
     await t.close();
   });
 
-  _walk('what to watch tonight: the choices, three titles, others', (t) async {
-    final site = Evening.site;
-    addTearDown(() => Evening.site = site);
-    Evening.site = (path, n, sort) async => PageData(
-        cards: [for (var i = 0; i < 10; i++) MediaItem.fromJson({..._item(200 + n * 10 + i), 'year': '2015', 'kp': '8.${i % 10}'})],
-        carousel: const [],
-        next: n < 2);
+  _walk('what to watch: the wishes, the shuffle, five titles, five others', (t) async {
+    final source = Evening.source;
+    addTearDown(() => Evening.source = source);
+    final films = _Films();
+    Evening.source = films;
+    List<String> five() => [for (final m in t.widget<Deck>(find.byType(Deck)).five!) m.url];
     await t.open();
     await t.remote([right, right, ok]);
     expect(find.byType(EveningScreen), findsOneWidget);
     await t.shot('tv-evening');
     await t.go(find.widgetWithText(ChoiceChip, 'Драма'));
-    expect(t.widget<ChoiceChip>(find.widgetWithText(ChoiceChip, 'Драма')).selected, isTrue);
-    await t.shot('tv-evening-genre');
-    await t.go(find.text('Подобрать'));
-    await t.settle();
-    expect(find.byType(PosterCard), findsNWidgets(3));
-    await t.shot('tv-evening-found');
-    final before = [for (final c in t.widgetList<PosterCard>(find.byType(PosterCard))) c.item.url];
-    // The remote is on the first of them already; its page opens, Back comes back to the three.
+    await t.go(find.widgetWithText(ChoiceChip, 'Ужасы'));
+    for (final g in ['Драма', 'Ужасы']) {
+      expect(t.widget<ChoiceChip>(find.widgetWithText(ChoiceChip, g)).selected, isTrue);
+    }
+    await t.go(find.widgetWithText(ChoiceChip, '2010-е'));
+    await t.go(find.widgetWithText(ChoiceChip, 'От 7'));
+    await t.shot('tv-evening-wishes');
+    // The cards are shuffled for as long as it takes.
+    films.ready = Completer();
+    await t.go(find.text('Перемешать'));
+    await t.settle(1200);
+    await t.shot('tv-evening-riffle');
+    await t.settle(1300);
+    await t.shot('tv-evening-flight');
+    await t.settle(9000);
+    expect(find.text('Подбираю по твоему вкусу'), findsOneWidget);
+    // Back takes the cards away, and a late answer with them.
+    await t.back();
+    expect(find.text('Что посмотреть'), findsOneWidget);
+    films.ready!.complete();
+    await t.settle(5000);
+    expect(find.text('Смотри сегодня'), findsNothing);
+    films.ready = null;
+    // OK again at once: the button kept the remote.
+    await t.remote([ok], then: 6000);
+    await t.shot('tv-evening-deal');
+    await t.settle(6000);
+    expect(find.text('Смотри сегодня'), findsOneWidget);
+    await t.shot('tv-evening-top');
+    final before = five();
+    expect(before.toSet(), hasLength(5));
+    // The remote is on "watch": the title's page, and Back to the five.
     await t.remote([ok]);
     expect(find.byType(DetailScreen), findsOneWidget);
     await t.back();
-    expect(find.byType(EveningScreen), findsOneWidget);
-    await t.go(find.text('Другие'));
-    await t.settle();
-    final after = [for (final c in t.widgetList<PosterCard>(find.byType(PosterCard))) c.item.url];
-    expect(after, hasLength(3));
-    expect(after.toSet().intersection(before.toSet()), isEmpty);
+    expect(find.text('Смотри сегодня'), findsOneWidget);
+    // Down to the other places, and the last of them opens too.
+    await t.remote([down, right, right, right, right]);
+    await t.shot('tv-evening-fifth');
+    await t.remote([ok]);
+    expect(t.widget<DetailScreen>(find.byType(DetailScreen)).item.url, before[4]);
+    await t.back();
+    await t.go(find.text('Перемешать ещё'));
+    await t.settle(12000);
+    expect(find.text('Смотри сегодня'), findsOneWidget);
+    expect(five().toSet().intersection(before.toSet()), isEmpty);
+    // Back: the wishes first, then the main page.
+    await t.back();
+    expect(t.widget<ChoiceChip>(find.widgetWithText(ChoiceChip, 'Драма')).selected, isTrue);
     await t.back();
     expect(find.byType(TvHome), findsOneWidget);
     expect(t.takeException(), isNull);
+    await t.close();
+  });
+
+  _walk('what to watch on a weak TV: no motion, the same five', (t) async {
+    final source = Evening.source, light = Tizen.light;
+    addTearDown(() {
+      Evening.source = source;
+      Tizen.light = light;
+    });
+    Evening.source = _Films();
+    Tizen.light = true;
+    await t.open(px: const Size(1920, 1080), dpr: 2); // as Android TVs are
+    await t.remote([right, right, ok]);
+    await t.shot('tv-evening-weak');
+    await t.remote([ok], then: 1500);
+    expect(find.text('Смотри сегодня'), findsOneWidget);
+    await t.shot('tv-evening-weak-top');
+    await t.remote([ok]);
+    expect(find.byType(DetailScreen), findsOneWidget);
+    await t.close();
+  });
+
+  _walk('what to watch on a phone', (t) async {
+    final source = Evening.source;
+    addTearDown(() => Evening.source = source);
+    Evening.source = _Films();
+    await t.open(px: const Size(1170, 2532), dpr: 3, tv: false);
+    openEvening(t.element(find.byType(Scaffold).first));
+    await t.settle();
+    await t.shot('phone-evening');
+    await t.ensureVisible(find.text('Перемешать'));
+    await t.settle();
+    await t.tap(find.text('Перемешать'));
+    await t.settle(2000);
+    await t.shot('phone-evening-shuffle');
+    await t.settle(6000);
+    expect(find.byType(PosterCard), findsNWidgets(5));
+    await t.shot('phone-evening-top');
     await t.close();
   });
 

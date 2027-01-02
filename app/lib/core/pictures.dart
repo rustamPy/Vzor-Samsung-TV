@@ -61,7 +61,7 @@ class Pictures {
 
     final anime = d.genre.toLowerCase().contains('аниме');
     final stills = anime ? from('shikimori', () => _shikimori(d.title, d.year)) : Future<List<Shot>?>.value();
-    final id = await from('imdb', () => _imdb(d.title, d.year));
+    final id = await from('imdb', () => imdb(d.title, d.year));
     final show = id != null && id.series ? await from('tvmaze', () => _tvmaze(id.id)) : null;
     final frames = await stills;
     final wide = id == null ? null : 'https://images.metahub.space/background/large/${id.id}/img';
@@ -107,7 +107,8 @@ class Pictures {
     }
   }
 
-  static Future<({String id, String? poster, bool series})?> _imdb(String title, String year) async {
+  /// The title at IMDb, by its name in any language and its year.
+  static Future<({String id, String? poster, bool series})?> imdb(String title, String year) async {
     final j = await _json('https://v3.sg.media-imdb.com/suggestion/x/${Uri.encodeComponent(title.toLowerCase())}.json');
     return j is Map ? pick(j['d'] as List? ?? const [], year) : null;
   }

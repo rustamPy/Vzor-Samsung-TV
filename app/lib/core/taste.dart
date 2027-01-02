@@ -73,6 +73,13 @@ class Taste {
 
   bool seen(MediaItem m) => _seen.contains(m.url) || _seen.contains(_name(m));
 
+  /// How much genres are liked, each given by the beginning of its word ("комеди"); about −1 to 1.
+  double likes(Iterable<String> stems) {
+    if (stems.isEmpty) return 0;
+    double one(String stem) => _genres.entries.where((g) => g.key.startsWith(stem)).fold(0.0, (a, g) => a + g.value);
+    return stems.fold(0.0, (a, s) => a + one(s)) / sqrt(stems.length);
+  }
+
   /// The best liked genres, among those [among] has.
   List<String> top(int n, Iterable<String> among) {
     final l = [for (final g in among) if ((_genres[g] ?? 0) > .05) g]..sort((a, b) => _genres[b]!.compareTo(_genres[a]!));

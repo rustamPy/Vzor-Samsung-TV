@@ -23,6 +23,7 @@ import 'core/diag.dart';
 import 'core/pip.dart';
 import 'core/download_note.dart';
 import 'core/downloads.dart';
+import 'core/imdb.dart';
 import 'core/library.dart';
 import 'core/site.dart';
 import 'core/transfer.dart';
@@ -108,6 +109,8 @@ Future<void> main(List<String> args) async {
   await Profile.shared.load(); // after Settings (the nick) and Account (the session)
   await Posters.load();
   await Premium.shared.load();
+  await Imdb.shared.load();
+  Imdb.shared.busy = () => PlayerHost.active;
   DetailCache.load(); // titles seen before open at once; not waited for
   // Room for a few screens of covers in memory, so scrolling back doesn't load them again.
   PaintingBinding.instance.imageCache

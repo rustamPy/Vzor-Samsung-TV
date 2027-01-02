@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kinolet/core/imdb.dart';
 import 'package:kinolet/core/models.dart';
 import 'package:kinolet/ui/tv_home.dart';
 import 'package:kinolet/ui/widgets.dart';
@@ -11,6 +12,8 @@ List<MediaItem> _ten(int page) => [
 
 /// The site gives ten titles a page, which a wide screen holds without anything to scroll.
 void main() {
+  // No ratings are asked for.
+  setUp(() => Imdb.shared.look = (_) async => '');
   void tv(WidgetTester t) {
     t.view
       ..physicalSize = const Size(1920, 1080)

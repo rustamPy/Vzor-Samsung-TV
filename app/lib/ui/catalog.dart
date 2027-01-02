@@ -26,7 +26,7 @@ class CatalogList extends StatelessWidget {
               alignment: Alignment.centerLeft,
               child: ActionChip(
                 avatar: const Icon(CupertinoIcons.sparkles, size: 16),
-                label: const Text('Что посмотреть вечером'),
+                label: const Text('Что посмотреть'),
                 onPressed: () => openEvening(context),
               ),
             ),

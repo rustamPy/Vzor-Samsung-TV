@@ -425,7 +425,7 @@ class _HeroPagerState extends State<HeroPager> {
         const SizedBox(height: 8),
         Text(item.title, maxLines: 2, overflow: TextOverflow.ellipsis, style: K.heroFor(item.title, most: wide ? 70 : 46)),
         const SizedBox(height: 10),
-        MetaLine(kp: item.kp, words: [item.year, item.info, item.genre]),
+        WithImdb(item, (r) => MetaLine(imdb: r, words: [item.year, item.info, item.genre])),
         if (wide && item.summary.isNotEmpty) ...[
           const SizedBox(height: 10),
           Text(item.summary, maxLines: 3, overflow: TextOverflow.ellipsis, style: K.body),

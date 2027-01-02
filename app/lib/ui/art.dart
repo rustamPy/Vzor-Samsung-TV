@@ -213,13 +213,13 @@ class MetaLine extends StatelessWidget {
   Widget build(BuildContext context) {
     final said = words.where((w) => w.isNotEmpty).join('  ·  ');
     return Wrap(spacing: 12, runSpacing: 4, crossAxisAlignment: WrapCrossAlignment.center, children: [
-      if ((double.tryParse(kp) ?? 0) > 0)
+      if ((double.tryParse(imdb) ?? 0) > 0)
         Row(mainAxisSize: MainAxisSize.min, children: [
           const Icon(CupertinoIcons.star_fill, size: 13, color: K.amber),
           const SizedBox(width: 4),
-          Text(kp, style: K.label.copyWith(color: K.gold)),
+          Text('IMDb $imdb', style: K.label.copyWith(color: K.gold)),
         ]),
-      if (imdb.isNotEmpty) Text('IMDb $imdb', style: K.label.copyWith(color: K.gold)),
+      if ((double.tryParse(kp) ?? 0) > 0) Text('КП $kp', style: K.label.copyWith(color: K.muted)),
       if (said.isNotEmpty)
         Text(said, maxLines: 2, overflow: TextOverflow.ellipsis, style: K.label.copyWith(color: const Color(0xFFD5D3CF))),
       ...marks,

@@ -9,6 +9,7 @@ import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'detail_cache.dart';
 import 'diag.dart';
 import 'linux_web.dart';
+import 'imdb.dart';
 import 'models.dart';
 import 'net.dart';
 import 'site_relay.dart';
@@ -454,6 +455,7 @@ class SiteClient {
     if (d == null) throw SiteError.blocked;
     Posters.remember(d.thumbPoster, d.poster);
     DetailCache.put(url, d);
+    if (d.imdb.isNotEmpty) Imdb.shared.note(url, d.imdb);
     return d;
   }
 }
