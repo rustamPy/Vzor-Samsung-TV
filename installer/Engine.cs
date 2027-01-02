@@ -46,6 +46,8 @@ public enum Step { Download, Certificate, Install }
 public interface IAsk
 {
     void At(Step step, string note, double? part);
+    /// <summary>A line for the log only; the notes of <see cref="At"/> get there by themselves.</summary>
+    void Log(string line);
     /// <summary>Before the browser opens for the Samsung sign-in.</summary>
     Task SignInAsync(CancellationToken ct);
     /// <summary>The TV has Kinolet signed by someone else: only removing it, with its history, lets this one in.</summary>
@@ -223,7 +225,10 @@ public sealed class Engine : IAsyncDisposable
                 beforeLoginAsync: (_, c) => ask.SignInAsync(c), ct: ct);
             var profile = new SigningProfile(made.AuthorP12, made.DistributorP12, made.Password, made.ProfileDir);
 
-            var installer = new PackageInstaller(_sdb, _settings, []);
+            var onTv = T("Телевизор устанавливает, это может занять пару минут", "The TV is installing, it can take a couple of minutes");
+            var sending = T("Передаю на телевизор", "Sending to the TV");
+            var sdb = new FastSdb(_sdb, part => ask.At(Step.Install, part < 1 ? sending : onTv, part < 1 ? part : null), ask.Log);
+            var installer = new PackageInstaller(sdb, _settings, []);
             for (var until = DateTime.UtcNow.AddMinutes(20); ;)
             {
                 // The engine signs the file in place, so every try gets a fresh copy.
@@ -236,7 +241,7 @@ public sealed class Engine : IAsyncDisposable
                         {
                             InstallStage.Sign => T("Подписываю Kinolet", "Signing Kinolet"),
                             InstallStage.Open => T("Открываю на телевизоре", "Opening it on the TV"),
-                            _ => T("Ставлю на телевизор", "Installing on the TV"),
+                            _ => percent is null ? sending : onTv,
                         }, percent / 100.0),
                         ct: ct, confirmRemove: ask.RemoveOldAsync);
                     return;

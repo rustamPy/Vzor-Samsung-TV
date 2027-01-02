@@ -32,6 +32,11 @@ public sealed class MainWindow : Window, IAsk
     private TaskCompletionSource? _signIn;
     private TaskCompletionSource<bool>? _remove;
     private Step _step;
+    // The log: what happened and when, to see which part is slow and to send it to whoever helps.
+    private readonly SelectableTextBlock _log = new() { Foreground = Dim, FontSize = 12, FontFamily = new("Menlo, Consolas, monospace"), TextWrapping = TextWrapping.Wrap };
+    private readonly TextBlock _time = new() { Foreground = Dim, FontSize = 14, VerticalAlignment = VerticalAlignment.Center };
+    private readonly ScrollViewer _logView;
+    private readonly System.Diagnostics.Stopwatch _clock = new();
 
     public List<Tv> Tvs = [];
     public Tv? Chosen;
@@ -68,7 +73,11 @@ public sealed class MainWindow : Window, IAsk
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
             Content = new StackPanel { Margin = new Thickness(32, 30, 32, 28), Children = { head, _body } },
         };
+        _logView = new ScrollViewer { Height = 150, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Content = _log };
         if (!live) return;
+        var tick = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+        tick.Tick += (_, _) => ShowTime();
+        tick.Start();
         _engine = new Engine();
         Opened += (_, _) => Search();
         Closing += (_, e) =>
@@ -128,13 +137,14 @@ public sealed class MainWindow : Window, IAsk
                     Say(T($"Он открывается на телевизоре «{Chosen?.Name}». Потом ищи его в Apps.", $"It is opening on “{Chosen?.Name}”. Later, find it in Apps.")),
                     Say(T("Когда выйдет новая версия, открой эту программу: она сама её найдёт и предложит обновить. Списки и история останутся.",
                         "When a new version comes out, open this app: it finds it and offers the update. Your lists and history stay.")),
-                    Primary(T("Закрыть", "Close"), Close));
+                    Primary(T("Закрыть", "Close"), Close), LogPanel());
                 break;
             case Page.Failed:
                 Add(Head(T("Не получилось", "That didn't work")), Say(Problem ?? "", Ink));
                 if (!string.IsNullOrEmpty(Details)) Add(new Border { Background = Card, CornerRadius = new CornerRadius(10), Padding = new Thickness(14, 10), Child = Small(Details) });
                 Add(Primary(T("Попробовать ещё раз", "Try again"), () => { if (Chosen is null) Search(); else Choose(Chosen); }));
                 if (!string.IsNullOrEmpty(Details)) Add(Quiet(T("Скопировать текст ошибки", "Copy the error text"), () => _ = Clipboard?.SetTextAsync(Problem + "\n" + Details)));
+                if (_log.Text is { Length: > 0 }) Add(LogPanel());
                 break;
         }
     }
@@ -247,7 +257,7 @@ public sealed class MainWindow : Window, IAsk
             var (mark, color) = step < _step ? ("✓", Good) : step == _step ? ("●", Accent) : ("○", Dim);
             Add(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12, Children = { new TextBlock { Text = mark, Foreground = color, Width = 20, FontSize = 18 }, Words(name, 18, step <= _step ? Ink : Dim, weight: step == _step ? FontWeight.SemiBold : FontWeight.Normal) } });
         }
-        Add(_bar, _note);
+        Add(_bar, _note, LogPanel());
         if (_step != Step.Install) Add(Quiet(T("Отмена", "Cancel"), Cancel));
     }
 
@@ -293,12 +303,16 @@ public sealed class MainWindow : Window, IAsk
         var tv = Chosen!;
         _work = new CancellationTokenSource();
         _step = Step.Download;
-        _note.Text = "";
+        _note.Text = _log.Text = "";
+        _clock.Restart();
+        Log($"Kinolet Installer {typeof(MainWindow).Assembly.GetName().Version?.ToString(3)}, {System.Runtime.InteropServices.RuntimeInformation.OSDescription}, {(tv.Model is "" ? tv.Name : tv.Model)}");
         Show(Page.Working);
         try
         {
             // Off the window's thread: signing 12 MB would freeze it.
             await Task.Run(() => _engine!.InstallAsync(tv, File, this, _work.Token));
+            _clock.Stop();
+            Log(T("Готово", "Done"));
             Show(Page.Done);
         }
         catch (OperationCanceledException) { Choose(tv); }
@@ -314,7 +328,7 @@ public sealed class MainWindow : Window, IAsk
             Fail(_step == Step.Download ? e.Message : T("Проверь, что телевизор включён, в той же сети и с правильной датой, и попробуй снова.",
                 "Check that the TV is on, in the same network and has the right date, then try again."), _step == Step.Download ? null : e.Message);
         }
-        finally { _work = null; }
+        finally { _work = null; _clock.Stop(); }
     }
 
     private void Cancel()
@@ -326,6 +340,7 @@ public sealed class MainWindow : Window, IAsk
     public void Fail(string problem, string? details)
     {
         (Problem, Details) = (problem, details);
+        if (_work is not null) Log(details ?? problem);
         Show(Page.Failed);
     }
 
@@ -341,11 +356,46 @@ public sealed class MainWindow : Window, IAsk
     {
         var moved = step != _step;
         _step = step;
+        if (_note.Text != note) Log(note);
         _note.Text = note;
         _bar.IsIndeterminate = part is null;
         _bar.Value = part ?? 0;
         if (moved && Page == Page.Working) Show(Page.Working);
     });
+
+    public void Log(string line)
+    {
+        // The engine writes from its own threads.
+        if (!Dispatcher.UIThread.CheckAccess()) { Dispatcher.UIThread.Post(() => Log(line)); return; }
+        _log.Text += $"{(string.IsNullOrEmpty(_log.Text) ? "" : "\n")}{Passed}  {line}";
+        ShowTime();
+        Dispatcher.UIThread.Post(_logView.ScrollToEnd, DispatcherPriority.Background); // after the new line is laid out
+    }
+
+    private string Passed => $"{(int)_clock.Elapsed.TotalMinutes}:{_clock.Elapsed.Seconds:00}";
+    private void ShowTime() => _time.Text = T("Журнал", "Log") + "  ·  " + Passed;
+
+    private Control LogPanel()
+    {
+        var copy = Quiet(T("Скопировать", "Copy"), () => _ = Clipboard?.SetTextAsync(_log.Text));
+        copy.HorizontalAlignment = HorizontalAlignment.Right;
+        copy.FontSize = 14;
+        copy.Padding = new Thickness(8, 4);
+        // Every page is built anew, and a control can only be in one place.
+        (_time.Parent as Panel)?.Children.Remove(_time);
+        if (_logView.Parent is Border old) old.Child = null;
+        DockPanel.SetDock(copy, Dock.Right);
+        ShowTime();
+        return new StackPanel
+        {
+            Spacing = 4, Margin = new Thickness(0, 8, 0, 0),
+            Children =
+            {
+                new DockPanel { Children = { copy, _time } },
+                new Border { Background = Card, CornerRadius = new CornerRadius(10), Padding = new Thickness(14, 10), Child = _logView },
+            },
+        };
+    }
 
     public async Task SignInAsync(CancellationToken ct)
     {
