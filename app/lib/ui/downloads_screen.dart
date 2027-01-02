@@ -80,7 +80,7 @@ class DownloadsScreen extends StatelessWidget {
         ListTile(
           leading: ClipRRect(
             borderRadius: BorderRadius.circular(6),
-            child: SizedBox(width: 36, height: 54, child: NetImage(media.poster, fallback: media.thumb)),
+            child: SizedBox(width: 36, height: 54, child: Cover(media)),
           ),
           title: Text(media.title, style: const TextStyle(fontWeight: FontWeight.w600)),
           subtitle: Text('${items.length} шт. · ${formatBytes(items.fold(0, (a, i) => a + (i.total > i.written ? i.total : i.written)))}',

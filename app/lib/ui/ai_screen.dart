@@ -376,7 +376,7 @@ class _AiScreenState extends State<AiScreen> {
           child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
             ClipRRect(
               borderRadius: BorderRadius.circular(8),
-              child: SizedBox(width: 76, height: 114, child: NetImage(m.poster, fallback: m.thumb)),
+              child: SizedBox(width: 76, height: 114, child: Cover(m)),
             ),
             const SizedBox(width: 12),
             Expanded(
@@ -438,7 +438,7 @@ class _TasteViewState extends State<_TasteView> with SingleTickerProviderStateMi
   Widget _poster(LibraryEntry e, double w) => Stack(clipBehavior: Clip.none, children: [
         ClipRRect(
           borderRadius: BorderRadius.circular(6),
-          child: SizedBox(width: w, height: w * 1.5, child: NetImage(e.media.poster, fallback: e.media.thumb)),
+          child: SizedBox(width: w, height: w * 1.5, child: Cover(e.media)),
         ),
         if ((e.stars ?? 0) > 0)
           Positioned(

@@ -1,7 +1,10 @@
+import 'dart:convert';
+
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kinolet/core/imdb.dart';
 import 'package:kinolet/core/models.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 MediaItem film(int n) => MediaItem(url: 'https://site.example/$n-film.html', title: 'Фильм $n', year: '2015');
 
@@ -14,7 +17,7 @@ void main() {
       ..busy = (() => false)
       ..look = (m) async {
         asked.add(m.title);
-        return '7.4';
+        return (rating: '7.4', poster: '');
       };
   });
 
@@ -56,13 +59,56 @@ void main() {
       expect([asked.length, done], [5, true]);
       done = false;
       imdb
-        ..look = ((_) => Future.delayed(const Duration(minutes: 1), () => '8.0'))
+        ..look = ((_) => Future.delayed(const Duration(minutes: 1), () => (rating: '8.0', poster: '')))
         ..hurry([film(26)]).then((_) => done = true);
       t.elapse(const Duration(seconds: 5));
       expect(done, isTrue);
       t.elapse(const Duration(minutes: 1));
       expect(imdb.of(film(26).url), '8.0'); // later, but not lost
     });
+  });
+
+  test('the poster comes with the rating, in the width asked for, and a rating alone does not lose it', () async {
+    const link = 'https://m.media-amazon.com/images/M/MV5BNzA@._V1_.jpg';
+    final url = film(41).url;
+    imdb.look = (_) async => (rating: '8.1', poster: link);
+    var told = 0;
+    void tell() => told++;
+    imdb.addListener(tell);
+    await imdb.hurry([film(41)]);
+    expect(imdb.poster(url), 'https://m.media-amazon.com/images/M/MV5BNzA@._V1_UX500_.jpg');
+    expect(imdb.poster(url, width: 320), endsWith('._V1_UX320_.jpg'));
+    imdb.note(url, '8.1'); // read on the title's page
+    expect([imdb.poster(url).isEmpty, told], [false, 1]);
+    imdb.note(url, '8.1', poster: 'https://elsewhere.example/a.jpg');
+    expect(imdb.poster(url), '');
+    imdb.removeListener(tell);
+  });
+
+  test('a known rating does not wait for its poster', () {
+    fakeAsync((t) {
+      var done = false;
+      imdb
+        ..note(film(61).url, '7.0')
+        ..look = ((_) => Future.delayed(const Duration(seconds: 2), () => (rating: '7.0', poster: '')))
+        ..hurry([film(61)]).then((_) => done = true);
+      t.flushMicrotasks();
+      expect(done, isTrue);
+      t.elapse(const Duration(seconds: 10));
+    });
+  });
+
+  test('ratings saved before there were posters stay, and their posters are asked for once', () async {
+    final now = DateTime.now().millisecondsSinceEpoch ~/ Duration.millisecondsPerHour;
+    SharedPreferences.setMockInitialValues({
+      'imdb.known': jsonEncode({'k51': ['6.6', now], 'k52': ['6.7', now, ''], 'k53': ['6.8', now, 'MV5B']}),
+    });
+    await imdb.load();
+    expect(imdb.of(film(51).url), '6.6');
+    expect(imdb.poster(film(53).url), contains('/MV5B._V1_'));
+    await imdb.hurry([film(51), film(52), film(53)]);
+    await imdb.hurry([film(51)]);
+    expect(asked, ['Фильм 51']);
   });
 
   test('a failure is not taken for "no rating", and gives the base a rest', () {

@@ -4,6 +4,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../core/imdb.dart';
 import '../core/library.dart';
 import '../core/detail_cache.dart';
 import '../core/models.dart';
@@ -389,7 +390,7 @@ class _HeroPagerState extends State<HeroPager> {
                   if (wide)
                     Backdrop(wide: Pictures.known(item.url)?.wide, poster: item.poster, thumb: item.thumb)
                   else ...[
-                    NetImage(item.poster, fallback: item.thumb, fit: BoxFit.cover),
+                    Cover(item),
                     const DecoratedBox(
                       decoration: BoxDecoration(
                         gradient: LinearGradient(
@@ -514,10 +515,11 @@ class WatchedFace extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final left = formatMinutes((entry.duration - entry.position).clamp(0, double.infinity).toDouble());
+    final url = entry.media.url;
     return StillCard(
       // The episode's own picture, else the title's wide one or its cover (history saved before
       // 2.9.12 may hold a "data:" placeholder as the episode's picture).
-      art: [entry.episode.poster, Pictures.known(entry.media.url)?.wide, entry.media.poster, entry.media.thumb]
+      art: [entry.episode.poster, Pictures.known(url)?.wide, Imdb.shared.poster(url), entry.media.poster, entry.media.thumb]
               .firstWhere(NetImage.usable, orElse: () => '') ??
           '',
       fallback: NetImage.usable(entry.media.poster) ? entry.media.poster : entry.media.thumb,

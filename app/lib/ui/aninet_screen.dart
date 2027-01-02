@@ -177,7 +177,7 @@ class _AninetScreenState extends State<AninetScreen> {
         onChanged: (v) => setState(() => m.on = v == true),
         secondary: ClipRRect(
           borderRadius: BorderRadius.circular(6),
-          child: SizedBox(width: 38, height: 56, child: NetImage(m.media.poster, fallback: m.media.thumb)),
+          child: SizedBox(width: 38, height: 56, child: Cover(m.media)),
         ),
         title: Text(m.media.title),
         subtitle: Row(children: [

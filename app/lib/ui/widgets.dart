@@ -38,9 +38,13 @@ bool wideLayout(BuildContext context) => Orientation2.tv || MediaQuery.sizeOf(co
 /// or the internet gone for a moment) is tried again by itself: the box stayed grey until the
 /// screen was opened anew (25.12).
 class NetImage extends StatefulWidget {
-  const NetImage(this.url, {super.key, this.fallback = '', this.fit = BoxFit.cover, this.maxPixels, this.quality = FilterQuality.medium});
+  const NetImage(this.url,
+      {super.key, this.fallback = '', this.sharp = '', this.fit = BoxFit.cover, this.maxPixels, this.quality = FilterQuality.medium});
   final String url;
   final String fallback;
+
+  /// A sharper picture from elsewhere, tried first. [url] takes its place when it fails or is slow.
+  final String sharp;
   final BoxFit fit;
 
   /// Decoded no larger than this, whatever it is shown at.
@@ -71,9 +75,25 @@ class _NetImageState extends State<NetImage> {
   Timer? _timer;
   int _tries = 0;
 
+  /// Runs until the sharp picture is in; after it the site's own is shown.
+  Timer? _patience;
+  bool _late = false;
+
+  /// The sharp link that came in, or failed and was replaced.
+  String _settled = '';
+
+  void _stopWaiting() {
+    _patience?.cancel();
+    _patience = null;
+  }
+
   @override
   void didUpdateWidget(NetImage old) {
     super.didUpdateWidget(old);
+    if (old.sharp != widget.sharp) {
+      _stopWaiting();
+      _late = false;
+    }
     if (old.url == url && old.fallback == fallback) return;
     _timer?.cancel();
     _timer = null;
@@ -83,6 +103,7 @@ class _NetImageState extends State<NetImage> {
   @override
   void dispose() {
     _timer?.cancel();
+    _stopWaiting();
     super.dispose();
   }
 
@@ -100,8 +121,15 @@ class _NetImageState extends State<NetImage> {
   @override
   Widget build(BuildContext context) {
     const placeholder = ColoredBox(color: AppColors.card);
-    final first = NetImage.usable(url) ? url : (NetImage.usable(fallback) ? fallback : '');
+    final own = NetImage.usable(url) ? url : (NetImage.usable(fallback) ? fallback : '');
+    final sharp = !_late && NetImage.usable(widget.sharp) ? widget.sharp : '';
+    final first = own.isEmpty ? sharp : own;
     if (first.isEmpty) return placeholder;
+    if (sharp.isNotEmpty && own.isNotEmpty && _settled != sharp) {
+      _patience ??= Timer(const Duration(seconds: 6), () {
+        if (mounted) setState(() => _late = true);
+      });
+    }
     // Decoded at the size it is shown (a poster cell, not the whole picture): scrolling the rows
     // stuttered on TV boxes and older phones decoding full pictures.
     return LayoutBuilder(builder: (context, box) {
@@ -109,12 +137,15 @@ class _NetImageState extends State<NetImage> {
       final side = [box.maxWidth, box.maxHeight].where((v) => v.isFinite && v > 0).fold<double>(0, max);
       // A weak TV: covers and backgrounds a little softer, in half the memory.
       final shown = side > 0 ? (side * dpr).round() : null;
-      final most = !Tizen.light ? widget.maxPixels : side < 400 ? min(widget.maxPixels ?? 330, 330) : min(widget.maxPixels ?? 960, 960);
+      // The site's covers are 330 high; a sharp one is worth a few more.
+      final light = side >= 400 ? 960 : sharp.isEmpty ? 330 : 420;
+      final most = !Tizen.light ? widget.maxPixels : min(widget.maxPixels ?? light, light);
       final px = shown == null || most == null ? shown ?? most : min(shown, most);
       ImageProvider provider(String link) {
         // The site's cookies are for the site alone.
         final headers = SiteClient.shared.imageHeaders;
         if (!link.startsWith('${SiteClient.base}/')) headers.remove('Cookie');
+        if (link == sharp) headers.remove('Referer');
         final net = NetworkImage(link, headers: headers);
         return px == null ? net : ResizeImage(net, width: px, height: px, policy: ResizeImagePolicy.fit, allowUpscaling: false);
       }
@@ -122,7 +153,7 @@ class _NetImageState extends State<NetImage> {
       return ValueListenableBuilder<int>(
       valueListenable: Posters.changed,
       builder: (context, _, _) {
-        final u = Posters.best(first);
+        final u = sharp.isEmpty ? Posters.best(first) : sharp;
         Widget image(String link, Widget Function(Object) onError) => Image(
               key: ValueKey(_tries),
               image: provider(link),
@@ -133,12 +164,16 @@ class _NetImageState extends State<NetImage> {
               filterQuality: Tizen.light ? FilterQuality.low : widget.quality,
               // Until the first picture is in, the grey box shows under it; when the link changes,
               // the old picture stays (gapless) instead of a blank.
-              frameBuilder: (context, child, frame, sync) =>
-                  frame == null && !sync ? Stack(fit: StackFit.expand, children: [placeholder, child]) : child,
+              frameBuilder: (context, child, frame, sync) {
+                if (frame == null && !sync) return Stack(fit: StackFit.expand, children: [placeholder, child]);
+                _settled = sharp;
+                _stopWaiting();
+                return child;
+              },
               errorBuilder: (_, e, _) => onError(e),
             );
         // Then the link as saved, then the fallback (in today's cover folder, then as saved).
-        final tries = <String>[first];
+        final tries = <String>[Posters.best(first), first];
         if (NetImage.usable(fallback)) tries.addAll([Posters.current(fallback), fallback]);
         Widget next(int i, Object error) {
           while (i < tries.length && (tries[i] == u || tries.indexOf(tries[i]) < i)) {
@@ -217,6 +252,18 @@ class _WithImdbState extends State<WithImdb> {
   @override
   Widget build(BuildContext context) =>
       ListenableBuilder(listenable: Imdb.shared, builder: (_, _) => widget.builder(Imdb.shared.of(widget.item.url)));
+}
+
+/// A title's cover: IMDb's poster, and the site's own until it is known or when there is none.
+class Cover extends StatelessWidget {
+  const Cover(this.item, {super.key});
+  final MediaItem item;
+
+  @override
+  Widget build(BuildContext context) => WithImdb(item, (_) {
+        final sharp = Imdb.shared.poster(item.url, width: Tizen.light ? 320 : 500);
+        return NetImage(item.poster, fallback: item.thumb, sharp: sharp);
+      });
 }
 
 /// Focus frames only after the arrows or Tab were pressed, gone at the next tap or click. Flutter
@@ -392,7 +439,7 @@ class PosterFace extends StatelessWidget {
       child: ClipRRect(
         borderRadius: BorderRadius.circular(10),
         child: Stack(fit: StackFit.expand, children: [
-          NetImage(item.poster, fallback: item.thumb),
+          Cover(item),
           cardShade,
           Positioned(
             left: 7,

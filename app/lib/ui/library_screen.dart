@@ -349,7 +349,7 @@ class HistoryScreen extends StatelessWidget {
                         child: Row(children: [
                           ClipRRect(
                             borderRadius: BorderRadius.circular(8),
-                            child: SizedBox(width: 60, height: 90, child: NetImage(e.media.poster, fallback: e.media.thumb)),
+                            child: SizedBox(width: 60, height: 90, child: Cover(e.media)),
                           ),
                           const SizedBox(width: 12),
                           Expanded(
