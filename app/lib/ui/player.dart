@@ -2906,16 +2906,18 @@ class _PlayerScreenState extends State<PlayerScreen> {
   int _openings = 0;
 
   /// The dub's qualities whose servers answered (see [KinotonLine.reachable]).
-  (String?, Set<int>, DateTime)? _kinotonReach;
+  Reach? _kinotonReach;
 
   /// KINOGO's dub key is its download ticket; HDRezka's the voice's number, the same in every episode.
   String? _ticket(_Option o, Dub d) => o.provider == Provider.kinoton ? d.key : null;
   String? _reachKey(_Option o, Dub d) => o.provider == Provider.kinoton ? d.key : '${episode.id} ${d.key}';
 
+  Dub _dubOf(_Option o) => o.source.dubs[o.dub.clamp(0, o.source.dubs.length - 1)];
+
   Future<Set<int>> _kinotonProbe(_Option o, bool Function() gone) async {
-    final dub = o.source.dubs[o.dub.clamp(0, o.source.dubs.length - 1)];
+    final dub = _dubOf(o);
     final ok = await KinotonLine.shared.reachable(dub.variants, token: _ticket(o, dub), gone: gone);
-    if (ok.isNotEmpty) _kinotonReach = (_reachKey(o, dub), ok, DateTime.now());
+    if (ok.isNotEmpty) _kinotonReach = Reach(_reachKey(o, dub), ok);
     return ok;
   }
 
@@ -2926,8 +2928,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
     if (o == null || !_lined(o) || o.offline || o.progressive || o.source.dubs.isEmpty) return null;
     final slow = !_kinotonPicked && fit != null && DateTime.now().difference(fit.$2) < const Duration(minutes: 15);
     final dub = o.source.dubs[o.dub.clamp(0, o.source.dubs.length - 1)];
-    final known = _kinotonReach;
-    final ok = known != null && known.$1 == _reachKey(o, dub) && DateTime.now().difference(known.$3) < const Duration(minutes: 5) ? known.$2 : null;
+    final ok = Reach.of(_kinotonReach, _reachKey(o, dub));
     final all = [for (final x in dub.variants) if (ok == null || ok.contains(x.height)) x]..sort((a, b) => b.height.compareTo(a.height));
     if (all.isEmpty) return null;
     var v = all.where((x) => x.height == o.height).firstOrNull ??
@@ -3200,13 +3201,13 @@ class _PlayerScreenState extends State<PlayerScreen> {
           // Another quality lies on another server.
           _notice('Сервер ${o.label} не отдаёт видео через этот VPN, ищу другой');
           bool gone() => !mounted || ep != episode || current != o || go != _openings;
-          final had = _kinotonReach;
+          final had = Reach.of(_kinotonReach, _reachKey(o, _dubOf(o)));
           final ok = await _kinotonProbe(o, gone);
           if (gone()) return;
           // Told apart already, and still this one: nothing more to try.
-          if (ok.isEmpty || ok.contains(o.height) && had != null && had.$2.contains(o.height)) return _passKinoton(o);
+          if (Reach.over(o.height, now: ok, before: had)) return _passKinoton(o);
           _kinotonAt = DateTime.now(); // the links are fine: not taken again
-          unawaited(_openOption(at: at));
+          unawaited(_openOption(at: at, quiet: quiet)); // a reconnection stays one: they are counted
         } else if (e is TimeoutException || e is IOException || e is KinotonAway) {
           _passKinoton(o);
         } else {

@@ -110,6 +110,19 @@ void main() {
     await server.close(force: true);
   });
 
+  test('KINOGO is given up on by what its servers said of this very dub, and lately', () {
+    final now = DateTime.now();
+    final had = Reach('dub 1', {720, 1080}, now.subtract(const Duration(minutes: 1)));
+    final old = Reach('dub 1', {720, 1080}, now.subtract(const Duration(minutes: 6)));
+    bool over(Reach? r, String key, Set<int> ok) => Reach.over(1080, now: ok, before: Reach.of(r, key));
+    expect(over(had, 'dub 1', {1080}), isTrue); // answers as before, and still did not open
+    expect(over(had, 'dub 2', {1080}), isFalse); // that was another episode or voice
+    expect(over(old, 'dub 1', {1080}), isFalse);
+    expect(over(null, 'dub 1', {1080}), isFalse);
+    expect(over(had, 'dub 1', {720}), isFalse); // another quality answers
+    expect(over(null, 'dub 1', {}), isTrue);
+  });
+
   test('the real file of a quality comes from the download list', () {
     const body = '[{"quality":"1080p","url":"https://s/1080.mp4","badge":"FullHD"},{"quality":"720p","url":"https://s/720.mp4"}]';
     expect(KinotonLine.listed(body, 1080), 'https://s/1080.mp4');

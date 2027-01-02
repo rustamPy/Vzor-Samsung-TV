@@ -921,6 +921,23 @@ class KinotonLine {
   }
 }
 
+/// The qualities whose servers answered ([KinotonLine.reachable]), for one dub of one episode ([key]).
+class Reach {
+  Reach(this.key, this.heights, [DateTime? at]) : at = at ?? DateTime.now();
+  final String? key;
+  final Set<int> heights;
+  final DateTime at;
+
+  /// What [r] says of the dub [key] now; null when it is of another one, or older than 5 minutes.
+  static Set<int>? of(Reach? r, String? key) =>
+      r != null && r.key == key && DateTime.now().difference(r.at) < const Duration(minutes: 5) ? r.heights : null;
+
+  /// After [height] failed and the servers were asked ([now]): nothing is left to try when none answers,
+  /// or when this one does as it did [before], and still did not open.
+  static bool over(int? height, {required Set<int> now, Set<int>? before}) =>
+      now.isEmpty || now.contains(height) && (before?.contains(height) ?? false);
+}
+
 /// The server this file lies on is out of reach; another quality may lie on another one.
 class KinotonAway implements Exception {
   const KinotonAway(this.host);
